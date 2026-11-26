@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BugTracker Admin — Панель администратора</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="layout">
+  <!-- Боковое меню -->
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">🐞</span> BugTracker Admin</div>
+    <nav class="nav">
+      <div class="nav-section">Обзор</div>
+      <a href="#" class="active"><span class="ico">📊</span> Дашборд</a>
+      <a href="#"><span class="ico">📈</span> Отчёты</a>
+      <div class="nav-section">Данные</div>
+      <a href="#"><span class="ico">🐛</span> Задачи и ошибки</a>
+      <a href="#"><span class="ico">📁</span> Проекты</a>
+      <a href="#"><span class="ico">🏷️</span> Категории</a>
+      <div class="nav-section">Администрирование</div>
+      <a href="#"><span class="ico">👤</span> Пользователи</a>
+      <a href="#"><span class="ico">🔐</span> Роли и доступ</a>
+      <a href="#"><span class="ico">🔔</span> Уведомления</a>
+      <a href="#"><span class="ico">🔗</span> Интеграции</a>
+      <a href="#"><span class="ico">📜</span> Журнал действий</a>
+    </nav>
+    <div class="footer">v1.0 · ПМ.05</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs">Панель / <b>Дашборд</b></div>
+      <div class="userbox">
+        <div class="who"><b>Администратор</b><small>admin · Администратор</small></div>
+        <div class="avatar">А</div>
+        <a class="btn btn-sm" href="#">Выход</a>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="page-head">
+        <div>
+          <h1>Дашборд</h1>
+          <p>Сводная статистика по проектам и задачам</p>
+        </div>
+        <a class="btn btn-primary" href="#">＋ Новая задача</a>
+      </div>
+
+      <section class="grid grid-4">
+        <div class="card stat accent-blue"><div class="label">Всего задач</div><div class="value">128</div><div class="hint">в 5 проектах</div></div>
+        <div class="card stat accent-orange"><div class="label">Открытые</div><div class="value">47</div><div class="hint">новые, в работе, на ревью</div></div>
+        <div class="card stat accent-red"><div class="label">Критические</div><div class="value">6</div><div class="hint">требуют внимания</div></div>
+        <div class="card stat accent-green"><div class="label">Закрыто за 7 дней</div><div class="value">19</div><div class="hint">resolved + closed</div></div>
+      </section>
+
+      <section class="grid grid-3-1" style="margin-top:18px">
+        <div class="card">
+          <div class="card-head"><h2>Последние задачи</h2><a href="#">Все задачи →</a></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Ключ</th><th>Заголовок</th><th>Статус</th><th>Приоритет</th><th>Исполнитель</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">WEB-42</td><td>Не сохраняется профиль после смены email</td><td><span class="badge in_progress">В работе</span></td><td><span class="badge critical">Критический</span></td><td>Иванов И.</td></tr>
+                <tr><td class="mono">API-17</td><td>500 при пустом теле запроса /api/issues</td><td><span class="badge new">Новая</span></td><td><span class="badge high">Высокий</span></td><td>—</td></tr>
+                <tr><td class="mono">MOB-9</td><td>Падение приложения на Android 14</td><td><span class="badge review">Ревью</span></td><td><span class="badge high">Высокий</span></td><td>Петрова А.</td></tr>
+                <tr><td class="mono">WEB-40</td><td>Опечатка в футере</td><td><span class="badge resolved">Решена</span></td><td><span class="badge low">Низкий</span></td><td>Сидоров П.</td></tr>
+                <tr><td class="mono">CI-3</td><td>Сборка падает на этапе линтера</td><td><span class="badge closed">Закрыта</span></td><td><span class="badge medium">Средний</span></td><td>Кузнецов Д.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>По статусам</h2></div>
+          <ul class="bars">
+            <li><div class="row"><span>Новые</span><b>18</b></div><div class="track"><div class="fill" style="width:38%"></div></div></li>
+            <li><div class="row"><span>В работе</span><b>21</b></div><div class="track"><div class="fill" style="width:45%"></div></div></li>
+            <li><div class="row"><span>Ревью</span><b>8</b></div><div class="track"><div class="fill" style="width:17%"></div></div></li>
+            <li><div class="row"><span>Решены</span><b>34</b></div><div class="track"><div class="fill" style="width:72%"></div></div></li>
+            <li><div class="row"><span>Закрыты</span><b>47</b></div><div class="track"><div class="fill" style="width:100%"></div></div></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="grid grid-2" style="margin-top:18px">
+        <div class="card">
+          <div class="card-head"><h2>Проекты</h2><a href="#">Управление →</a></div>
+          <table class="table">
+            <thead><tr><th>Код</th><th>Название</th><th>Открыто</th><th>Статус</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">WEB</td><td>Корпоративный портал</td><td>17</td><td><span class="badge on">Активен</span></td></tr>
+              <tr><td class="mono">API</td><td>Публичный REST API</td><td>12</td><td><span class="badge on">Активен</span></td></tr>
+              <tr><td class="mono">MOB</td><td>Мобильное приложение</td><td>14</td><td><span class="badge on">Активен</span></td></tr>
+              <tr><td class="mono">CI</td><td>Инфраструктура CI/CD</td><td>4</td><td><span class="badge off">Архив</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Журнал действий</h2><a href="#">Весь журнал →</a></div>
+          <table class="table">
+            <thead><tr><th>Время</th><th>Пользователь</th><th>Действие</th></tr></thead>
+            <tbody>
+              <tr><td class="muted">10:42</td><td>admin</td><td>Изменил задачу WEB-42</td></tr>
+              <tr><td class="muted">10:15</td><td>admin</td><td>Создал категорию «Безопасность»</td></tr>
+              <tr><td class="muted">09:58</td><td>admin</td><td>Заблокировал пользователя tester2</td></tr>
+              <tr><td class="muted">09:30</td><td>admin</td><td>Вход в систему</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

@@ -48,6 +48,15 @@ from .models import (
 
 from .services import log_action
 
+from .forms import (
+    LoginForm,
+    LogoutForm,
+    CreateUserForm,
+    EditUserForm,
+    DeleteForm,
+    RoleForm,
+)
+
 
 # Authentication
 
@@ -482,3 +491,216 @@ def delete_user(user_id):
         flash("Пользователь удалён", "success")
 
     return redirect(url_for("admin.users_list"))
+
+# Roles helpers
+
+def validate_role_unique(form, role_id=None):
+    name = form.name.data.strip()
+
+    query = Role.query.filter_by(name=name)
+
+    if role_id is not None:
+        query = query.filter(Role.id != role_id)
+
+    if query.first():
+        form.name.errors.append(
+            "Роль с таким названием уже существует"
+        )
+
+        return False
+
+    return True
+
+
+# Roles CRUD: Read
+
+@admin_bp.route("/roles")
+@login_required
+@admin_required
+def roles_list():
+    page = max(1, request.args.get("page", 1, type=int))
+    search = request.args.get("q", "").strip()
+
+    query = Role.query
+
+    if search:
+        query = query.filter(
+            Role.name.ilike(f"%{search}%")
+        )
+
+    pagination = (
+        query
+        .order_by(Role.id.asc())
+        .paginate(
+            page=page,
+            per_page=20,
+            error_out=False,
+        )
+    )
+
+    return render_template(
+        "admin/roles_list.html",
+        roles=pagination.items,
+        pagination=pagination,
+        search=search,
+        delete_form=DeleteForm(),
+    )
+
+
+# Roles CRUD: Create
+
+@admin_bp.route("/roles/create", methods=["GET", "POST"])
+@login_required
+@admin_required
+def create_role():
+    form = RoleForm()
+
+    if form.validate_on_submit() and validate_role_unique(form):
+        role = Role(
+            name=form.name.data.strip(),
+            description=(
+                (form.description.data or "").strip() or None
+            ),
+        )
+
+        try:
+            db.session.add(role)
+            db.session.flush()
+
+            log_action(
+                action="create",
+                entity_type="role",
+                entity_id=role.id,
+                description=f"Создана роль {role.name}",
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash("Не удалось создать роль", "error")
+
+        else:
+            flash("Роль создана", "success")
+
+            return redirect(url_for("admin.roles_list"))
+
+    return render_template(
+        "admin/edit_role.html",
+        form=form,
+        role=None,
+        title="Создание роли",
+    )
+
+
+# Roles CRUD: Update
+
+@admin_bp.route(
+    "/roles/<int:role_id>/edit",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def edit_role(role_id):
+    role = db.get_or_404(Role, role_id)
+
+    if role.id == 1:
+        flash(
+            "Системную роль администратора нельзя изменить",
+            "error",
+        )
+
+        return redirect(url_for("admin.roles_list"))
+
+    form = RoleForm(obj=role)
+
+    if (
+        form.validate_on_submit()
+        and validate_role_unique(form, role.id)
+    ):
+        role.name = form.name.data.strip()
+        role.description = (
+            (form.description.data or "").strip() or None
+        )
+
+        try:
+            log_action(
+                action="update",
+                entity_type="role",
+                entity_id=role.id,
+                description=f"Изменена роль {role.name}",
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash("Не удалось сохранить роль", "error")
+
+        else:
+            flash("Роль обновлена", "success")
+
+            return redirect(url_for("admin.roles_list"))
+
+    return render_template(
+        "admin/edit_role.html",
+        form=form,
+        role=role,
+        title="Редактирование роли",
+    )
+
+
+# Roles CRUD: Delete
+
+@admin_bp.route(
+    "/roles/<int:role_id>/delete",
+    methods=["POST"],
+)
+@login_required
+@admin_required
+def delete_role(role_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    role = db.get_or_404(Role, role_id)
+
+    if role.id == 1:
+        flash(
+            "Системную роль администратора нельзя удалить",
+            "error",
+        )
+
+        return redirect(url_for("admin.roles_list"))
+
+    if role.users:
+        flash(
+            "Нельзя удалить роль, назначенную пользователям",
+            "error",
+        )
+
+        return redirect(url_for("admin.roles_list"))
+
+    try:
+        log_action(
+            action="delete",
+            entity_type="role",
+            entity_id=role.id,
+            description=f"Удалена роль {role.name}",
+        )
+
+        db.session.delete(role)
+        db.session.commit()
+
+    except IntegrityError:
+        db.session.rollback()
+
+        flash("Не удалось удалить роль", "error")
+
+    else:
+        flash("Роль удалена", "success")
+
+    return redirect(url_for("admin.roles_list"))

@@ -12,4 +12,5 @@ csrf = CSRFProtect()
 
 admin_bp = Blueprint("admin", __name__)
 
+from . import models
 from . import routes

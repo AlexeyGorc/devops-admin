@@ -44,6 +44,7 @@ from .models import (
     Build,
     Backup,
     AuditLog,
+    utc_now
 )
 
 from .services import log_action
@@ -55,6 +56,8 @@ from .forms import (
     EditUserForm,
     DeleteForm,
     RoleForm,
+    ProjectForm,
+    ReleaseForm,
 )
 
 
@@ -704,3 +707,472 @@ def delete_role(role_id):
         flash("Роль удалена", "success")
 
     return redirect(url_for("admin.roles_list"))
+
+# Projects helpers
+
+def validate_project_unique(form, project_id=None):
+    query = Project.query.filter_by(
+        name=form.name.data.strip()
+    )
+
+    if project_id is not None:
+        query = query.filter(Project.id != project_id)
+
+    if query.first():
+        form.name.errors.append(
+            "Проект с таким названием уже существует"
+        )
+
+        return False
+
+    return True
+
+
+def get_project_choices():
+    projects = Project.query.order_by(Project.name.asc()).all()
+
+    return [(project.id, project.name) for project in projects]
+
+
+# Projects CRUD: Read
+
+@admin_bp.route("/projects")
+@login_required
+@admin_required
+def projects_list():
+    page = max(1, request.args.get("page", 1, type=int))
+    search = request.args.get("q", "").strip()
+    status = request.args.get("status", "")
+
+    query = Project.query
+
+    if search:
+        like = f"%{search}%"
+
+        query = query.filter(
+            or_(
+                Project.name.ilike(like),
+                Project.description.ilike(like),
+            )
+        )
+
+    if status in ("active", "inactive"):
+        query = query.filter(
+            Project.is_active == (status == "active")
+        )
+
+    pagination = (
+        query
+        .order_by(Project.id.desc())
+        .paginate(
+            page=page,
+            per_page=20,
+            error_out=False,
+        )
+    )
+
+    return render_template(
+        "admin/projects_list.html",
+        projects=pagination.items,
+        pagination=pagination,
+        search=search,
+        status=status,
+        delete_form=DeleteForm(),
+    )
+
+
+# Projects CRUD: Create
+
+@admin_bp.route("/projects/create", methods=["GET", "POST"])
+@login_required
+@admin_required
+def create_project():
+    form = ProjectForm()
+
+    if form.validate_on_submit() and validate_project_unique(form):
+        project = Project(
+            name=form.name.data.strip(),
+            description=(
+                (form.description.data or "").strip() or None
+            ),
+            repository_url=(
+                (form.repository_url.data or "").strip() or None
+            ),
+            is_active=form.is_active.data,
+        )
+
+        try:
+            db.session.add(project)
+            db.session.flush()
+
+            log_action(
+                action="create",
+                entity_type="project",
+                entity_id=project.id,
+                description=f"Создан проект {project.name}",
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash("Не удалось создать проект", "error")
+
+        else:
+            flash("Проект создан", "success")
+
+            return redirect(url_for("admin.projects_list"))
+
+    return render_template(
+        "admin/edit_project.html",
+        form=form,
+        project=None,
+        title="Создание проекта",
+    )
+
+
+# Projects CRUD: Update
+
+@admin_bp.route(
+    "/projects/<int:project_id>/edit",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def edit_project(project_id):
+    project = db.get_or_404(Project, project_id)
+
+    form = ProjectForm(obj=project)
+
+    if (
+        form.validate_on_submit()
+        and validate_project_unique(form, project.id)
+    ):
+        project.name = form.name.data.strip()
+        project.description = (
+            (form.description.data or "").strip() or None
+        )
+        project.repository_url = (
+            (form.repository_url.data or "").strip() or None
+        )
+        project.is_active = form.is_active.data
+
+        try:
+            log_action(
+                action="update",
+                entity_type="project",
+                entity_id=project.id,
+                description=f"Изменён проект {project.name}",
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash("Не удалось сохранить проект", "error")
+
+        else:
+            flash("Проект обновлён", "success")
+
+            return redirect(url_for("admin.projects_list"))
+
+    return render_template(
+        "admin/edit_project.html",
+        form=form,
+        project=project,
+        title="Редактирование проекта",
+    )
+
+
+# Projects CRUD: Delete
+
+@admin_bp.route(
+    "/projects/<int:project_id>/delete",
+    methods=["POST"],
+)
+@login_required
+@admin_required
+def delete_project(project_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    project = db.get_or_404(Project, project_id)
+
+    if Release.query.filter_by(project_id=project.id).first():
+        flash(
+            "Нельзя удалить проект, содержащий релизы",
+            "error",
+        )
+
+        return redirect(url_for("admin.projects_list"))
+
+    try:
+        log_action(
+            action="delete",
+            entity_type="project",
+            entity_id=project.id,
+            description=f"Удалён проект {project.name}",
+        )
+
+        db.session.delete(project)
+        db.session.commit()
+
+    except IntegrityError:
+        db.session.rollback()
+
+        flash("Не удалось удалить проект", "error")
+
+    else:
+        flash("Проект удалён", "success")
+
+    return redirect(url_for("admin.projects_list"))
+
+# Releases helpers
+
+def validate_release_unique(form, release_id=None):
+    query = Release.query.filter_by(
+        project_id=form.project_id.data,
+        version=form.version.data.strip(),
+    )
+
+    if release_id is not None:
+        query = query.filter(Release.id != release_id)
+
+    if query.first():
+        form.version.errors.append(
+            "Релиз с такой версией уже существует в проекте"
+        )
+
+        return False
+
+    return True
+
+
+def update_release_status(release, status):
+    release.status = status
+
+    if status == "published" and release.published_at is None:
+        release.published_at = utc_now()
+
+
+# Releases CRUD: Read
+
+@admin_bp.route("/releases")
+@login_required
+@admin_required
+def releases_list():
+    page = max(1, request.args.get("page", 1, type=int))
+    search = request.args.get("q", "").strip()
+    status = request.args.get("status", "")
+    project_id = request.args.get("project_id", type=int)
+
+    query = Release.query.join(Project)
+
+    if search:
+        like = f"%{search}%"
+
+        query = query.filter(
+            or_(
+                Release.version.ilike(like),
+                Release.description.ilike(like),
+                Project.name.ilike(like),
+            )
+        )
+
+    if status in ("draft", "published", "archived"):
+        query = query.filter(Release.status == status)
+
+    if project_id is not None:
+        query = query.filter(Release.project_id == project_id)
+
+    pagination = (
+        query
+        .order_by(Release.id.desc())
+        .paginate(
+            page=page,
+            per_page=20,
+            error_out=False,
+        )
+    )
+
+    projects = Project.query.order_by(Project.name.asc()).all()
+
+    return render_template(
+        "admin/releases_list.html",
+        releases=pagination.items,
+        pagination=pagination,
+        projects=projects,
+        search=search,
+        status=status,
+        project_id=project_id,
+        delete_form=DeleteForm(),
+    )
+
+
+# Releases CRUD: Create
+
+@admin_bp.route("/releases/create", methods=["GET", "POST"])
+@login_required
+@admin_required
+def create_release():
+    form = ReleaseForm()
+    form.project_id.choices = get_project_choices()
+
+    if request.method == "GET":
+        project_id = request.args.get("project_id", type=int)
+
+        if project_id in dict(form.project_id.choices):
+            form.project_id.data = project_id
+
+    if form.validate_on_submit() and validate_release_unique(form):
+        release = Release(
+            project_id=form.project_id.data,
+            version=form.version.data.strip(),
+            description=(
+                (form.description.data or "").strip() or None
+            ),
+        )
+
+        update_release_status(release, form.status.data)
+
+        try:
+            db.session.add(release)
+            db.session.flush()
+
+            log_action(
+                action="create",
+                entity_type="release",
+                entity_id=release.id,
+                description=f"Создан релиз {release.version}",
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash("Не удалось создать релиз", "error")
+
+        else:
+            flash("Релиз создан", "success")
+
+            return redirect(url_for("admin.releases_list"))
+
+    return render_template(
+        "admin/edit_release.html",
+        form=form,
+        release=None,
+        title="Создание релиза",
+    )
+
+
+# Releases CRUD: Update
+
+@admin_bp.route(
+    "/releases/<int:release_id>/edit",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def edit_release(release_id):
+    release = db.get_or_404(Release, release_id)
+
+    form = ReleaseForm(obj=release)
+    form.project_id.choices = get_project_choices()
+
+    if form.validate_on_submit():
+        valid = validate_release_unique(form, release.id)
+
+        if form.project_id.data != release.project_id:
+            if release.artifacts or release.builds:
+                form.project_id.errors.append(
+                    "Нельзя перенести релиз с артефактами или сборками"
+                )
+
+                valid = False
+
+        if valid:
+            release.project_id = form.project_id.data
+            release.version = form.version.data.strip()
+            release.description = (
+                (form.description.data or "").strip() or None
+            )
+
+            update_release_status(release, form.status.data)
+
+            try:
+                log_action(
+                    action="update",
+                    entity_type="release",
+                    entity_id=release.id,
+                    description=f"Изменён релиз {release.version}",
+                )
+
+                db.session.commit()
+
+            except IntegrityError:
+                db.session.rollback()
+
+                flash("Не удалось сохранить релиз", "error")
+
+            else:
+                flash("Релиз обновлён", "success")
+
+                return redirect(url_for("admin.releases_list"))
+
+    return render_template(
+        "admin/edit_release.html",
+        form=form,
+        release=release,
+        title="Редактирование релиза",
+    )
+
+
+# Releases CRUD: Delete
+
+@admin_bp.route(
+    "/releases/<int:release_id>/delete",
+    methods=["POST"],
+)
+@login_required
+@admin_required
+def delete_release(release_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    release = db.get_or_404(Release, release_id)
+
+    if release.artifacts or release.builds:
+        flash(
+            "Нельзя удалить релиз, содержащий артефакты или сборки",
+            "error",
+        )
+
+        return redirect(url_for("admin.releases_list"))
+
+    try:
+        log_action(
+            action="delete",
+            entity_type="release",
+            entity_id=release.id,
+            description=f"Удалён релиз {release.version}",
+        )
+
+        db.session.delete(release)
+        db.session.commit()
+
+    except IntegrityError:
+        db.session.rollback()
+
+        flash("Не удалось удалить релиз", "error")
+
+    else:
+        flash("Релиз удалён", "success")
+
+    return redirect(url_for("admin.releases_list"))

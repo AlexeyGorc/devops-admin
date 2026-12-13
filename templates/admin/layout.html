@@ -52,6 +52,15 @@
                     <span class="ico">🔐</span> Роли и доступ
                 </a>
 
+                <a href="{{ url_for('admin.agents_list') }}"
+                   class="{{ 'active' if request.endpoint in [
+                       'admin.agents_list',
+                       'admin.create_agent',
+                       'admin.edit_agent'
+                   ] else '' }}">
+                    <span class="ico">🖥️</span> Агенты сборки
+                </a>
+
                 <a href="{{ url_for('admin.backups_list') }}"
                     class="{{ 'active' if request.endpoint == 'admin.backups_list' else '' }}">
                     <span class="ico">💾</span> Резервные копии

@@ -3,6 +3,8 @@ from pathlib import Path
 
 from uuid import uuid4
 
+from .forms import BuildAgentForm
+
 from functools import wraps
 
 from flask import (
@@ -2003,3 +2005,161 @@ def delete_backup(backup_id):
         flash("Не удалось удалить файл копии", "warning")
 
     return redirect(url_for("admin.backups_list"))
+
+@admin_bp.route("/agents")
+@login_required
+@admin_required
+def agents_list():
+    page = max(request.args.get("page", 1, type=int), 1)
+    search = request.args.get("q", "").strip()
+    status = request.args.get("status", "")
+
+    query = BuildAgent.query
+
+    if search:
+        query = query.filter(
+            or_(
+                BuildAgent.name.ilike(f"%{search}%"),
+                BuildAgent.hostname.ilike(f"%{search}%")
+            )
+        )
+
+    if status in ("online", "offline", "busy", "maintenance"):
+        query = query.filter_by(status=status)
+
+    pagination = query.order_by(
+        BuildAgent.id.desc()
+    ).paginate(
+        page=page,
+        per_page=20,
+        error_out=False
+    )
+
+    return render_template(
+        "admin/agents_list.html",
+        agents=pagination.items,
+        pagination=pagination,
+        search=search,
+        status=status,
+        delete_form=DeleteForm()
+    )
+
+
+@admin_bp.route("/agents/create", methods=["GET", "POST"])
+@login_required
+@admin_required
+def create_agent():
+    form = BuildAgentForm()
+
+    if form.validate_on_submit():
+        agent = BuildAgent(
+            name=form.name.data.strip(),
+            hostname=form.hostname.data.strip(),
+            operating_system=form.operating_system.data,
+            architecture=form.architecture.data,
+            status=form.status.data
+        )
+
+        try:
+            db.session.add(agent)
+            db.session.flush()
+
+            log_action(
+                "create",
+                "build_agent",
+                agent.id,
+                f"Создан агент {agent.name}"
+            )
+
+            db.session.commit()
+
+            flash("Агент сборки создан", "success")
+
+            return redirect(url_for("admin.agents_list"))
+
+        except IntegrityError:
+            db.session.rollback()
+            flash("Агент с таким названием уже существует", "error")
+
+    return render_template(
+        "admin/edit_agent.html",
+        form=form,
+        title="Создание агента сборки"
+    )
+
+
+@admin_bp.route(
+    "/agents/<int:agent_id>/edit",
+    methods=["GET", "POST"]
+)
+@login_required
+@admin_required
+def edit_agent(agent_id):
+    agent = db.get_or_404(BuildAgent, agent_id)
+
+    form = BuildAgentForm(obj=agent)
+
+    if form.validate_on_submit():
+        agent.name = form.name.data.strip()
+        agent.hostname = form.hostname.data.strip()
+        agent.operating_system = form.operating_system.data
+        agent.architecture = form.architecture.data
+        agent.status = form.status.data
+
+        try:
+            log_action(
+                "update",
+                "build_agent",
+                agent.id,
+                f"Изменён агент {agent.name}"
+            )
+
+            db.session.commit()
+
+            flash("Агент сборки обновлён", "success")
+
+            return redirect(url_for("admin.agents_list"))
+
+        except IntegrityError:
+            db.session.rollback()
+            flash("Агент с таким названием уже существует", "error")
+
+    return render_template(
+        "admin/edit_agent.html",
+        form=form,
+        title="Редактирование агента сборки"
+    )
+
+
+@admin_bp.route(
+    "/agents/<int:agent_id>/delete",
+    methods=["POST"]
+)
+@login_required
+@admin_required
+def delete_agent(agent_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    agent = db.get_or_404(BuildAgent, agent_id)
+
+    if agent.builds:
+        flash("Нельзя удалить агент, связанный со сборками", "error")
+
+        return redirect(url_for("admin.agents_list"))
+
+    log_action(
+        "delete",
+        "build_agent",
+        agent.id,
+        f"Удалён агент {agent.name}"
+    )
+
+    db.session.delete(agent)
+    db.session.commit()
+
+    flash("Агент сборки удалён", "success")
+
+    return redirect(url_for("admin.agents_list"))

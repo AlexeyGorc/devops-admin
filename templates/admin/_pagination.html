@@ -1,6 +1,6 @@
 {% set args = request.args.to_dict() %}
 {% set ignored = args.pop('page', none) %}
-{% set route_args = request.view_args or {} %}
+{% set ignored = args.update(request.view_args or {}) %}
 
 <div class="pagination">
 
@@ -8,7 +8,6 @@
         <a href="{{ url_for(
             request.endpoint,
             page=pagination.prev_num,
-            **route_args,
             **args
         ) }}">←</a>
     {% else %}
@@ -23,7 +22,6 @@
                 <a href="{{ url_for(
                     request.endpoint,
                     page=page,
-                    **route_args,
                     **args
                 ) }}">{{ page }}</a>
             {% endif %}
@@ -36,7 +34,6 @@
         <a href="{{ url_for(
             request.endpoint,
             page=pagination.next_num,
-            **route_args,
             **args
         ) }}">→</a>
     {% else %}

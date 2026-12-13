@@ -94,12 +94,14 @@ def verify_password(stored: str, provided: str) -> bool:
     return check_password_hash(stored, provided)
 
 
-@admin_bp.route("/login", methods=["GET", "POST"])
 def get_home_url():
     if is_admin(current_user):
         return url_for("admin.dashboard")
 
     return url_for("admin.artifacts_list")
+
+
+@admin_bp.route("/login", methods=["GET", "POST"])
 
 def login():
     if current_user.is_authenticated:

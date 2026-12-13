@@ -11,9 +11,9 @@ def create_app():
 
     app.config.from_object(Config)
 
-    app.config["ARTIFACT_DIR"].mkdir(
+    app.config["ARTIFACTS_DIR"].mkdir(
         parents=True,
-        exist_ok=True,
+        exist_ok=True
     )
 
     from blueprints.admin import admin_bp, db, login_manager, csrf

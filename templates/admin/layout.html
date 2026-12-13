@@ -51,6 +51,11 @@
                    class="{{ 'active' if request.endpoint in ['admin.roles_list', 'admin.create_role', 'admin.edit_role'] else '' }}">
                     <span class="ico">🔐</span> Роли и доступ
                 </a>
+
+                <a href="{{ url_for('admin.backups_list') }}"
+                    class="{{ 'active' if request.endpoint == 'admin.backups_list' else '' }}">
+                    <span class="ico">💾</span> Резервные копии
+                </a>
             {% endif %}
 
         </nav>

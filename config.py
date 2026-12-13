@@ -15,6 +15,8 @@ class Config:
 
     MAX_CONTENT_LENGTH = 100 * 1024 * 1024
 
+    BACKUPS_DIR = BASE_DIR / "backups"
+
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_pre_ping": True,
         "pool_recycle": 280,

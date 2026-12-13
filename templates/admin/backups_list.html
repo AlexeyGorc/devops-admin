@@ -1,0 +1,126 @@
+{% extends "admin/layout.html" %}
+{% from "admin/_macros.html" import delete_button %}
+
+{% block title %}Резервные копии — DevOps Admin{% endblock %}
+{% block breadcrumbs %}Резервные копии{% endblock %}
+
+{% block admin_content %}
+
+<div class="page-head">
+    <div>
+        <h1>Резервные копии</h1>
+        <p>Резервное копирование базы данных и артефактов</p>
+    </div>
+</div>
+
+<div class="card">
+
+    <div class="card-head">
+        <h2>Создание резервной копии</h2>
+    </div>
+
+    <form method="post" class="filters">
+
+        {{ form.hidden_tag() }}
+
+        <div class="field">
+            {{ form.backup_type.label }}
+            {{ form.backup_type() }}
+
+            {% for error in form.backup_type.errors %}
+                <div class="errors">{{ error }}</div>
+            {% endfor %}
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+            Создать копию
+        </button>
+
+    </form>
+
+</div>
+
+<div class="card" style="margin-top:18px">
+
+    <div class="card-head">
+        <h2>Список резервных копий</h2>
+    </div>
+
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Название</th>
+                    <th>Тип</th>
+                    <th>Размер</th>
+                    <th>Дата создания</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for backup in backups %}
+                    <tr>
+                        <td>{{ backup.id }}</td>
+                        <td>{{ backup.name }}</td>
+
+                        <td>
+                            {% if backup.backup_type == 'database' %}
+                                База данных
+                            {% elif backup.backup_type == 'artifacts' %}
+                                Артефакты
+                            {% else %}
+                                Полная
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            {{ '%.2f' | format(
+                                backup.file_size / 1048576
+                            ) }} МиБ
+                        </td>
+
+                        <td>
+                            {{ backup.created_at.strftime(
+                                '%d.%m.%Y %H:%M'
+                            ) }}
+                        </td>
+
+                        <td class="actions">
+
+                            <a class="btn btn-sm"
+                               href="{{ url_for(
+                                   'admin.download_backup',
+                                   backup_id=backup.id
+                               ) }}">
+                                Скачать
+                            </a>
+
+                            {{ delete_button(
+                                'admin.delete_backup',
+                                delete_form,
+                                {'backup_id': backup.id}
+                            ) }}
+
+                        </td>
+                    </tr>
+
+                {% else %}
+                    <tr>
+                        <td colspan="6" class="empty">
+                            Резервные копии отсутствуют
+                        </td>
+                    </tr>
+                {% endfor %}
+
+            </tbody>
+        </table>
+    </div>
+
+    {% include "admin/_pagination.html" %}
+
+</div>
+
+{% endblock %}

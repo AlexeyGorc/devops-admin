@@ -1,6 +1,8 @@
 import shutil
 from pathlib import Path
 
+from uuid import uuid4
+
 from functools import wraps
 
 from flask import (
@@ -74,6 +76,9 @@ from .permissions import (
     artifact_required,
     accessible_artifacts_query,
 )
+
+from .forms import BackupForm
+from .backup import create_backup, get_backup_path
 
 # Authentication
 
@@ -1866,3 +1871,135 @@ def inject_permissions():
         "can_artifact": can_artifact,
         "logout_form": LogoutForm(),
     }
+
+@admin_bp.route("/backups", methods=["GET", "POST"])
+@login_required
+@admin_required
+def backups_list():
+    form = BackupForm()
+
+    if form.validate_on_submit():
+        backup = Backup(
+            name=f"Backup {utc_now():%Y-%m-%d %H:%M:%S}",
+            backup_type=form.backup_type.data,
+            created_by=current_user.id,
+            status="running",
+            file_path=f"pending_{uuid4().hex}"
+        )
+
+        db.session.add(backup)
+
+        path = None
+
+        try:
+            result = create_backup(backup.backup_type)
+
+            path = get_backup_path(result["file_path"])
+
+            backup.file_path = result["file_path"]
+            backup.file_size = result["file_size"]
+            backup.status = "completed"
+            backup.completed_at = utc_now()
+
+            db.session.flush()
+
+            log_action(
+                "create",
+                "backup",
+                backup.id,
+                "Создана резервная копия"
+            )
+
+            db.session.commit()
+
+            flash("Резервная копия создана", "success")
+
+        except Exception:
+            db.session.rollback()
+
+            if path is not None:
+                path.unlink(missing_ok=True)
+
+            current_app.logger.exception(
+                "Backup creation failed"
+            )
+
+            flash(
+                "Не удалось создать резервную копию",
+                "error"
+            )
+
+        return redirect(url_for("admin.backups_list"))
+
+    page = max(request.args.get("page", 1, type=int), 1)
+
+    pagination = Backup.query.order_by(
+        Backup.id.desc()
+    ).paginate(
+        page=page,
+        per_page=20,
+        error_out=False
+    )
+
+    return render_template(
+        "admin/backups_list.html",
+        backups=pagination.items,
+        pagination=pagination,
+        form=form,
+        delete_form=DeleteForm()
+    )
+
+
+@admin_bp.route("/backups/<int:backup_id>/download")
+@login_required
+@admin_required
+def download_backup(backup_id):
+    backup = db.get_or_404(Backup, backup_id)
+
+    path = get_backup_path(backup.file_path)
+
+    if not path.is_file():
+        abort(404)
+
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name=backup.file_path,
+        mimetype="application/zip",
+        max_age=0
+    )
+
+
+@admin_bp.route(
+    "/backups/<int:backup_id>/delete",
+    methods=["POST"]
+)
+@login_required
+@admin_required
+def delete_backup(backup_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    backup = db.get_or_404(Backup, backup_id)
+    path = get_backup_path(backup.file_path)
+
+    log_action(
+        "delete",
+        "backup",
+        backup.id,
+        "Удалена резервная копия"
+    )
+
+    db.session.delete(backup)
+    db.session.commit()
+
+    try:
+        path.unlink(missing_ok=True)
+        flash("Резервная копия удалена", "success")
+
+    except OSError:
+        flash("Не удалось удалить файл копии", "warning")
+
+    return redirect(url_for("admin.backups_list"))

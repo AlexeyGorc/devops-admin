@@ -16,6 +16,11 @@ def create_app():
         exist_ok=True
     )
 
+    app.config["BACKUPS_DIR"].mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
     from blueprints.admin import admin_bp, db, login_manager, csrf
 
     db.init_app(app)

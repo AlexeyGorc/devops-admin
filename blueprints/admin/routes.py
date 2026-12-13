@@ -38,7 +38,8 @@ from .models import (
     Build,
     Backup,
     AuditLog,
-    utc_now
+    utc_now,
+    ArtifactPermission
 )
 
 from .services import log_action
@@ -54,12 +55,21 @@ from .forms import (
     ReleaseForm,
     ArtifactUploadForm,
     ArtifactEditForm,
+    ArtifactPermissionForm,
 )
 
 from .storage import (
     save_artifact,
     get_artifact_path,
     delete_artifact_file,
+)
+
+from .permissions import (
+    ADMIN_ROLE_ID,
+    is_admin,
+    has_artifact_permission,
+    artifact_required,
+    accessible_artifacts_query,
 )
 
 # Authentication
@@ -85,9 +95,15 @@ def verify_password(stored: str, provided: str) -> bool:
 
 
 @admin_bp.route("/login", methods=["GET", "POST"])
+def get_home_url():
+    if is_admin(current_user):
+        return url_for("admin.dashboard")
+
+    return url_for("admin.artifacts_list")
+
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for("admin.dashboard"))
+        return redirect(get_home_url())
 
     form = LoginForm()
 
@@ -117,7 +133,7 @@ def login():
 
             flash("Добро пожаловать!", "success")
 
-            return redirect(url_for("admin.dashboard"))
+            return redirect(get_home_url())
 
         flash("Неверный логин или пароль", "error")
 
@@ -145,7 +161,7 @@ def logout():
 
         return redirect(url_for("admin.login"))
 
-    return redirect(url_for("admin.dashboard"))
+    return redirect(get_home_url())
 
 
 # Authorization
@@ -153,10 +169,7 @@ def logout():
 def admin_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        if (
-            not current_user.is_authenticated
-            or current_user.role_id != 1
-        ):
+        if not is_admin(current_user):
             abort(403)
 
         return fn(*args, **kwargs)
@@ -1199,18 +1212,22 @@ def get_release_choices():
         for release in releases
     ]
 
-
 # Artifacts CRUD: Read
 
 @admin_bp.route("/artifacts")
 @login_required
-@admin_required
 def artifacts_list():
     page = max(1, request.args.get("page", 1, type=int))
     search = request.args.get("q", "").strip()
     release_id = request.args.get("release_id", type=int)
 
-    query = Artifact.query.join(Release).join(Project)
+    base_query = accessible_artifacts_query(current_user)
+
+    query = (
+        base_query
+        .join(Release, Artifact.release_id == Release.id)
+        .join(Project, Release.project_id == Project.id)
+    )
 
     if search:
         like = f"%{search}%"
@@ -1239,20 +1256,42 @@ def artifacts_list():
         )
     )
 
+    if is_admin(current_user):
+        release_choices = get_release_choices()
+
+    else:
+        releases = (
+            base_query
+            .join(Release, Artifact.release_id == Release.id)
+            .join(Project, Release.project_id == Project.id)
+            .with_entities(
+                Release.id,
+                Release.version,
+                Project.name,
+            )
+            .distinct()
+            .order_by(Project.name.asc(), Release.id.desc())
+            .all()
+        )
+
+        release_choices = [
+            (release.id, f"{release.name} / {release.version}")
+            for release in releases
+        ]
+
     return render_template(
         "admin/artifacts_list.html",
         artifacts=pagination.items,
         pagination=pagination,
-        release_choices=get_release_choices(),
+        release_choices=release_choices,
         search=search,
         release_id=release_id,
         delete_form=DeleteForm(),
     )
 
-
 @admin_bp.route("/artifacts/<int:artifact_id>")
 @login_required
-@admin_required
+@artifact_required("can_view")
 def artifact_detail(artifact_id):
     artifact = db.get_or_404(Artifact, artifact_id)
 
@@ -1354,7 +1393,7 @@ def upload_artifact():
     "/artifacts/<int:artifact_id>/download"
 )
 @login_required
-@admin_required
+@artifact_required("can_download")
 def download_artifact(artifact_id):
     artifact = db.get_or_404(Artifact, artifact_id)
 
@@ -1397,7 +1436,7 @@ def download_artifact(artifact_id):
     methods=["GET", "POST"],
 )
 @login_required
-@admin_required
+@artifact_required("can_edit")
 def edit_artifact(artifact_id):
     artifact = db.get_or_404(Artifact, artifact_id)
 
@@ -1447,7 +1486,7 @@ def edit_artifact(artifact_id):
     methods=["POST"],
 )
 @login_required
-@admin_required
+@artifact_required("can_delete")
 def delete_artifact(artifact_id):
     form = DeleteForm()
 
@@ -1503,3 +1542,304 @@ def delete_artifact(artifact_id):
     return redirect(
         url_for("admin.artifacts_list")
     )
+
+# Artifact permissions helpers
+
+def get_permission_role_choices():
+    roles = (
+        Role.query
+        .filter(Role.id != ADMIN_ROLE_ID)
+        .order_by(Role.name.asc())
+        .all()
+    )
+
+    return [(role.id, role.name) for role in roles]
+
+
+def validate_artifact_permission(
+    form,
+    artifact_id,
+    permission_id=None,
+):
+    valid = True
+
+    query = ArtifactPermission.query.filter_by(
+        artifact_id=artifact_id,
+        role_id=form.role_id.data,
+    )
+
+    if permission_id is not None:
+        query = query.filter(
+            ArtifactPermission.id != permission_id
+        )
+
+    if query.first():
+        form.role_id.errors.append(
+            "Для этой роли уже существуют разрешения"
+        )
+
+        valid = False
+
+    if not form.can_view.data and any((
+        form.can_download.data,
+        form.can_edit.data,
+        form.can_delete.data,
+    )):
+        form.can_view.errors.append(
+            "Для остальных разрешений необходим доступ к просмотру"
+        )
+
+        valid = False
+
+    return valid
+
+
+def update_artifact_permission(permission, form):
+    permission.role_id = form.role_id.data
+    permission.can_view = form.can_view.data
+    permission.can_download = form.can_download.data
+    permission.can_edit = form.can_edit.data
+    permission.can_delete = form.can_delete.data
+
+# Artifact permissions CRUD: Read
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/permissions"
+)
+@login_required
+@admin_required
+def artifact_permissions_list(artifact_id):
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    page = max(1, request.args.get("page", 1, type=int))
+    search = request.args.get("q", "").strip()
+
+    query = (
+        ArtifactPermission.query
+        .join(Role)
+        .filter(
+            ArtifactPermission.artifact_id == artifact.id
+        )
+    )
+
+    if search:
+        query = query.filter(
+            Role.name.ilike(f"%{search}%")
+        )
+
+    pagination = (
+        query
+        .order_by(Role.name.asc())
+        .paginate(
+            page=page,
+            per_page=20,
+            error_out=False,
+        )
+    )
+
+    return render_template(
+        "admin/artifact_permissions_list.html",
+        artifact=artifact,
+        permissions=pagination.items,
+        pagination=pagination,
+        search=search,
+        delete_form=DeleteForm(),
+    )
+
+# Artifact permissions CRUD: Create
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/permissions/create",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def create_artifact_permission(artifact_id):
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    form = ArtifactPermissionForm()
+    form.role_id.choices = get_permission_role_choices()
+
+    if (
+        form.validate_on_submit()
+        and validate_artifact_permission(form, artifact.id)
+    ):
+        permission = ArtifactPermission(
+            artifact_id=artifact.id,
+        )
+
+        update_artifact_permission(permission, form)
+
+        try:
+            db.session.add(permission)
+            db.session.flush()
+
+            log_action(
+                action="create",
+                entity_type="artifact_permission",
+                entity_id=permission.id,
+                description=(
+                    f"Назначены разрешения роли {permission.role_id} "
+                    f"для артефакта {artifact.name}"
+                ),
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash(
+                "Не удалось создать разрешения",
+                "error",
+            )
+
+        else:
+            flash("Разрешения назначены", "success")
+
+            return redirect(url_for(
+                "admin.artifact_permissions_list",
+                artifact_id=artifact.id,
+            ))
+
+    return render_template(
+        "admin/edit_artifact_permission.html",
+        form=form,
+        artifact=artifact,
+        permission=None,
+        title="Назначение разрешений",
+    )
+
+# Artifact permissions CRUD: Update
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/permissions/"
+    "<int:permission_id>/edit",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def edit_artifact_permission(artifact_id, permission_id):
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    permission = ArtifactPermission.query.filter_by(
+        id=permission_id,
+        artifact_id=artifact.id,
+    ).first_or_404()
+
+    form = ArtifactPermissionForm(obj=permission)
+    form.role_id.choices = get_permission_role_choices()
+
+    if (
+        form.validate_on_submit()
+        and validate_artifact_permission(
+            form,
+            artifact.id,
+            permission.id,
+        )
+    ):
+        update_artifact_permission(permission, form)
+
+        try:
+            log_action(
+                action="update",
+                entity_type="artifact_permission",
+                entity_id=permission.id,
+                description=(
+                    f"Изменены разрешения роли {permission.role_id} "
+                    f"для артефакта {artifact.name}"
+                ),
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash(
+                "Не удалось сохранить разрешения",
+                "error",
+            )
+
+        else:
+            flash("Разрешения обновлены", "success")
+
+            return redirect(url_for(
+                "admin.artifact_permissions_list",
+                artifact_id=artifact.id,
+            ))
+
+    return render_template(
+        "admin/edit_artifact_permission.html",
+        form=form,
+        artifact=artifact,
+        permission=permission,
+        title="Редактирование разрешений",
+    )
+
+# Artifact permissions CRUD: Delete
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/permissions/"
+    "<int:permission_id>/delete",
+    methods=["POST"],
+)
+@login_required
+@admin_required
+def delete_artifact_permission(artifact_id, permission_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    permission = ArtifactPermission.query.filter_by(
+        id=permission_id,
+        artifact_id=artifact.id,
+    ).first_or_404()
+
+    try:
+        log_action(
+            action="delete",
+            entity_type="artifact_permission",
+            entity_id=permission.id,
+            description=(
+                f"Отозваны разрешения роли {permission.role_id} "
+                f"для артефакта {artifact.name}"
+            ),
+        )
+
+        db.session.delete(permission)
+        db.session.commit()
+
+    except IntegrityError:
+        db.session.rollback()
+
+        flash(
+            "Не удалось удалить разрешения",
+            "error",
+        )
+
+    else:
+        flash("Разрешения отозваны", "success")
+
+    return redirect(url_for(
+        "admin.artifact_permissions_list",
+        artifact_id=artifact.id,
+    ))
+
+@admin_bp.app_context_processor
+def inject_permissions():
+    def can_artifact(artifact_id, permission):
+        return has_artifact_permission(
+            current_user,
+            artifact_id,
+            permission,
+        )
+
+    return {
+        "is_admin": is_admin(current_user),
+        "can_artifact": can_artifact,
+        "logout_form": LogoutForm(),
+    }

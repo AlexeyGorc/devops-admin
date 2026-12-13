@@ -11,7 +11,7 @@ def create_app():
 
     app.config.from_object(Config)
 
-    app.config["ARITFACT_DIR"].mkdir(
+    app.config["ARTIFACT_DIR"].mkdir(
         parents=True,
         exist_ok=True,
     )
@@ -35,6 +35,10 @@ def create_app():
     @app.errorhandler(500)
     def internal_error(e):
         return render_template("errors/500.html"), 500
+
+    @app.errorhandler(403)
+    def forbidden(e):
+        return render_template("errors/403.html"), 403
 
     return app
 

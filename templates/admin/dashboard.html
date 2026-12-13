@@ -239,4 +239,76 @@
 
 </section>
 
+<section style="margin-top:18px">
+
+    <div class="card">
+
+        <div class="card-head">
+            <h2>Мониторинг хранилища</h2>
+        </div>
+
+        <table class="table">
+            <tbody>
+                <tr>
+                    <td>Количество файлов</td>
+                    <td>{{ storage_stats.files_count }}</td>
+                </tr>
+
+                <tr>
+                    <td>Размер артефактов</td>
+                    <td>
+                        {{ '%.2f' | format(
+                            storage_stats.artifacts_size / 1048576
+                        ) }} МиБ
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>Общий объём диска</td>
+                    <td>
+                        {{ '%.2f' | format(
+                            storage_stats.disk_total / 1073741824
+                        ) }} ГиБ
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>Занято на диске</td>
+                    <td>
+                        {{ '%.2f' | format(
+                            storage_stats.disk_used / 1073741824
+                        ) }} ГиБ
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>Свободное место</td>
+                    <td>
+                        {{ '%.2f' | format(
+                            storage_stats.disk_free / 1073741824
+                        ) }} ГиБ
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <ul class="bars" style="margin-top:18px">
+            <li>
+                <div class="row">
+                    <span>Использование диска</span>
+                    <b>{{ storage_stats.disk_percent }}%</b>
+                </div>
+
+                <div class="track">
+                    <div class="fill"
+                         style="width: {{ storage_stats.disk_percent }}%">
+                    </div>
+                </div>
+            </li>
+        </ul>
+
+    </div>
+
+</section>
+
 {% endblock %}

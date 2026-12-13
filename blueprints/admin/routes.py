@@ -1,3 +1,6 @@
+import shutil
+from pathlib import Path
+
 from functools import wraps
 
 from flask import (
@@ -222,14 +225,32 @@ def dashboard():
         .all()
     )
 
+    artifacts_dir = Path(current_app.config["ARTIFACTS_DIR"])
+
+    files = [
+        path for path in artifacts_dir.iterdir()
+        if path.is_file()
+    ]
+
+    disk = shutil.disk_usage(artifacts_dir)
+
+    storage_stats = {
+        "files_count": len(files),
+        "artifacts_size": sum(path.stat().st_size for path in files),
+        "disk_total": disk.total,
+        "disk_used": disk.used,
+        "disk_free": disk.free,
+        "disk_percent": round(disk.used / disk.total * 100, 1)
+    }
+
     return render_template(
         "admin/dashboard.html",
         stats=stats,
         recent_releases=recent_releases,
         recent_builds=recent_builds,
         recent_logs=recent_logs,
+        storage_stats=storage_stats
     )
-
 
 # Users helpers
 

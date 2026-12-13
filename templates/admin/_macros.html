@@ -1,0 +1,33 @@
+{% macro delete_button(endpoint, form, params) %}
+    <form method="post"
+          action="{{ url_for(endpoint, **params) }}"
+          class="inline"
+          onsubmit="return confirm('Удалить запись?')">
+
+        {{ form.hidden_tag() }}
+
+        <button type="submit" class="btn btn-sm btn-danger">
+            Удалить
+        </button>
+    </form>
+{% endmacro %}
+
+
+{% macro active_badge(value) %}
+    {% if value %}
+        <span class="badge on">Активен</span>
+    {% else %}
+        <span class="badge off">Неактивен</span>
+    {% endif %}
+{% endmacro %}
+
+
+{% macro release_badge(status) %}
+    {% if status == 'published' %}
+        <span class="badge resolved">Опубликован</span>
+    {% elif status == 'archived' %}
+        <span class="badge closed">Архивирован</span>
+    {% else %}
+        <span class="badge new">Черновик</span>
+    {% endif %}
+{% endmacro %}

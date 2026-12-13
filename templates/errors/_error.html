@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Ошибка {{ code }} — DevOps Admin{% endblock %}
+
+{% block content %}
+
+<div class="error-page">
+
+    <div class="code">{{ code }}</div>
+
+    <h1>{{ heading }}</h1>
+
+    <p>{{ message }}</p>
+
+    {% if current_user.is_authenticated %}
+
+        <a href="{{ url_for(
+            'admin.dashboard' if is_admin
+            else 'admin.artifacts_list'
+        ) }}" class="btn btn-primary">
+            Вернуться в панель
+        </a>
+
+    {% else %}
+
+        <a href="{{ url_for('admin.login') }}"
+           class="btn btn-primary">
+            Вернуться на страницу входа
+        </a>
+
+    {% endif %}
+
+</div>
+
+{% endblock %}

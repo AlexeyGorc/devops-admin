@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="layout">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="logo">⚙️</span>
+            DevOps Admin
+        </div>
+
+        <nav class="nav">
+
+            {% if is_admin %}
+                <div class="nav-section">Обзор</div>
+
+                <a href="{{ url_for('admin.dashboard') }}"
+                   class="{{ 'active' if request.endpoint == 'admin.dashboard' else '' }}">
+                    <span class="ico">📊</span> Дашборд
+                </a>
+            {% endif %}
+
+            <div class="nav-section">Данные</div>
+
+            {% if is_admin %}
+                <a href="{{ url_for('admin.projects_list') }}"
+                   class="{{ 'active' if request.endpoint in ['admin.projects_list', 'admin.create_project', 'admin.edit_project'] else '' }}">
+                    <span class="ico">📁</span> Проекты
+                </a>
+
+                <a href="{{ url_for('admin.releases_list') }}"
+                   class="{{ 'active' if request.endpoint in ['admin.releases_list', 'admin.create_release', 'admin.edit_release'] else '' }}">
+                    <span class="ico">🏷️</span> Релизы
+                </a>
+            {% endif %}
+
+            <a href="{{ url_for('admin.artifacts_list') }}"
+               class="{{ 'active' if 'artifact' in (request.endpoint or '') else '' }}">
+                <span class="ico">📦</span> Артефакты
+            </a>
+
+            {% if is_admin %}
+                <div class="nav-section">Администрирование</div>
+
+                <a href="{{ url_for('admin.users_list') }}"
+                   class="{{ 'active' if request.endpoint in ['admin.users_list', 'admin.create_user', 'admin.edit_user'] else '' }}">
+                    <span class="ico">👤</span> Пользователи
+                </a>
+
+                <a href="{{ url_for('admin.roles_list') }}"
+                   class="{{ 'active' if request.endpoint in ['admin.roles_list', 'admin.create_role', 'admin.edit_role'] else '' }}">
+                    <span class="ico">🔐</span> Роли и доступ
+                </a>
+            {% endif %}
+
+        </nav>
+
+        <div class="footer">v1.0 · DevOps Admin</div>
+    </aside>
+
+    <div class="main">
+
+        <header class="topbar">
+            <div class="crumbs">
+                Панель / <b>{% block breadcrumbs %}Обзор{% endblock %}</b>
+            </div>
+
+            <div class="userbox">
+                <div class="who">
+                    <b>{{ current_user.full_name or current_user.login }}</b>
+                    <small>
+                        {{ current_user.login }} · {{ current_user.role.name }}
+                    </small>
+                </div>
+
+                <div class="avatar">
+                    {{ (current_user.full_name or current_user.login)[0] | upper }}
+                </div>
+
+                <form method="post"
+                      action="{{ url_for('admin.logout') }}"
+                      class="inline">
+
+                    {{ logout_form.hidden_tag() }}
+
+                    <button type="submit" class="btn btn-sm">
+                        Выход
+                    </button>
+                </form>
+            </div>
+        </header>
+
+        <main class="content">
+
+            {% include "_flashes.html" %}
+
+            {% block admin_content %}{% endblock %}
+
+        </main>
+
+    </div>
+
+</div>
+{% endblock %}

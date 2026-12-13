@@ -1,0 +1,6 @@
+{% extends "admin/_edit_form.html" %}
+
+{% set back_url = url_for(
+    'admin.artifact_permissions_list',
+    artifact_id=artifact.id
+) %}

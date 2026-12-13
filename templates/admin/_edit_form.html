@@ -1,0 +1,76 @@
+{% extends "admin/layout.html" %}
+
+{% block title %}{{ title }} — DevOps Admin{% endblock %}
+
+{% block breadcrumbs %}{{ title }}{% endblock %}
+
+{% block admin_content %}
+
+<div class="page-head">
+    <h1>{{ title }}</h1>
+</div>
+
+<div class="card">
+
+    <form method="post"
+          enctype="multipart/form-data"
+          class="form">
+
+        {{ form.hidden_tag() }}
+
+        {% for field in form %}
+
+            {% if field.type not in [
+                'CSRFTokenField',
+                'HiddenField',
+                'SubmitField'
+            ] %}
+
+                <div class="row">
+
+                    {% if field.type == 'BooleanField' %}
+
+                        <label class="check">
+                            {{ field() }}
+                            {{ field.label.text }}
+                        </label>
+
+                    {% else %}
+
+                        {{ field.label }}
+
+                        {{ field(
+                            class_='is-invalid' if field.errors else ''
+                        ) }}
+
+                    {% endif %}
+
+                    {% if field.errors %}
+                        <ul class="errors">
+                            {% for error in field.errors %}
+                                <li>{{ error }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+
+                </div>
+
+            {% endif %}
+
+        {% endfor %}
+
+        <div class="form-actions">
+
+            {{ form.submit(class_="btn btn-primary") }}
+
+            <a href="{{ back_url }}" class="btn">
+                Отмена
+            </a>
+
+        </div>
+
+    </form>
+
+</div>
+
+{% endblock %}

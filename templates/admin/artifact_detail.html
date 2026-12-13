@@ -1,0 +1,105 @@
+{% extends "admin/layout.html" %}
+{% from "admin/_macros.html" import delete_button %}
+
+{% block title %}{{ artifact.name }} — DevOps Admin{% endblock %}
+{% block breadcrumbs %}Артефакты / {{ artifact.name }}{% endblock %}
+
+{% block admin_content %}
+
+<div class="page-head">
+    <h1>{{ artifact.name }}</h1>
+
+    <a href="{{ url_for('admin.artifacts_list') }}"
+       class="btn">
+        ← Назад
+    </a>
+</div>
+
+<div class="card">
+
+    <div class="card-head">
+        <h2>Информация об артефакте</h2>
+    </div>
+
+    <dl class="kv">
+
+        <dt>ID</dt>
+        <dd>{{ artifact.id }}</dd>
+
+        <dt>Название</dt>
+        <dd>{{ artifact.name }}</dd>
+
+        <dt>Проект</dt>
+        <dd>{{ artifact.release.project.name }}</dd>
+
+        <dt>Релиз</dt>
+        <dd>{{ artifact.release.version }}</dd>
+
+        <dt>Размер</dt>
+        <dd>{{ artifact.file_size }} байт</dd>
+
+        <dt>MIME-тип</dt>
+        <dd>{{ artifact.mime_type or '—' }}</dd>
+
+        <dt>SHA-256</dt>
+        <dd style="overflow-wrap:anywhere">
+            {{ artifact.checksum }}
+        </dd>
+
+        <dt>Загрузил</dt>
+        <dd>
+            {{ artifact.uploader.login if artifact.uploader else '—' }}
+        </dd>
+
+        <dt>Дата загрузки</dt>
+        <dd>
+            {{ artifact.created_at.strftime('%d.%m.%Y %H:%M') }}
+        </dd>
+
+    </dl>
+
+    <div class="form-actions">
+
+        {% if can_artifact(artifact.id, 'can_download') %}
+            <a class="btn btn-primary"
+               href="{{ url_for(
+                   'admin.download_artifact',
+                   artifact_id=artifact.id
+               ) }}">
+                Скачать
+            </a>
+        {% endif %}
+
+        {% if can_artifact(artifact.id, 'can_edit') %}
+            <a class="btn"
+               href="{{ url_for(
+                   'admin.edit_artifact',
+                   artifact_id=artifact.id
+               ) }}">
+                Изменить
+            </a>
+        {% endif %}
+
+        {% if is_admin %}
+            <a class="btn"
+               href="{{ url_for(
+                   'admin.artifact_permissions_list',
+                   artifact_id=artifact.id
+               ) }}">
+                Права доступа
+            </a>
+        {% endif %}
+
+        {% if can_artifact(artifact.id, 'can_delete') %}
+            {{ delete_button(
+                'admin.delete_artifact',
+                delete_form,
+                {'artifact_id': artifact.id}
+            ) }}
+        {% endif %}
+
+    </div>
+
+</div>
+
+{% endblock %}

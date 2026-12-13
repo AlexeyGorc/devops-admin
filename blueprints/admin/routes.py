@@ -7,6 +7,8 @@ from flask import (
     render_template,
     request,
     url_for,
+    current_app,
+    send_file,
 )
 
 from flask_login import (
@@ -25,14 +27,6 @@ from werkzeug.security import (
 )
 
 from . import admin_bp, db, login_manager
-
-from .forms import (
-    LoginForm,
-    LogoutForm,
-    CreateUserForm,
-    EditUserForm,
-    DeleteForm,
-)
 
 from .models import (
     User,
@@ -58,8 +52,15 @@ from .forms import (
     RoleForm,
     ProjectForm,
     ReleaseForm,
+    ArtifactUploadForm,
+    ArtifactEditForm,
 )
 
+from .storage import (
+    save_artifact,
+    get_artifact_path,
+    delete_artifact_file,
+)
 
 # Authentication
 
@@ -1176,3 +1177,329 @@ def delete_release(release_id):
         flash("Релиз удалён", "success")
 
     return redirect(url_for("admin.releases_list"))
+
+# Artifacts helpers
+
+def get_release_choices():
+    releases = (
+        Release.query
+        .join(Project)
+        .order_by(
+            Project.name.asc(),
+            Release.id.desc(),
+        )
+        .all()
+    )
+
+    return [
+        (
+            release.id,
+            f"{release.project.name} / {release.version}",
+        )
+        for release in releases
+    ]
+
+
+# Artifacts CRUD: Read
+
+@admin_bp.route("/artifacts")
+@login_required
+@admin_required
+def artifacts_list():
+    page = max(1, request.args.get("page", 1, type=int))
+    search = request.args.get("q", "").strip()
+    release_id = request.args.get("release_id", type=int)
+
+    query = Artifact.query.join(Release).join(Project)
+
+    if search:
+        like = f"%{search}%"
+
+        query = query.filter(
+            or_(
+                Artifact.name.ilike(like),
+                Artifact.checksum.ilike(like),
+                Release.version.ilike(like),
+                Project.name.ilike(like),
+            )
+        )
+
+    if release_id is not None:
+        query = query.filter(
+            Artifact.release_id == release_id
+        )
+
+    pagination = (
+        query
+        .order_by(Artifact.id.desc())
+        .paginate(
+            page=page,
+            per_page=20,
+            error_out=False,
+        )
+    )
+
+    return render_template(
+        "admin/artifacts_list.html",
+        artifacts=pagination.items,
+        pagination=pagination,
+        release_choices=get_release_choices(),
+        search=search,
+        release_id=release_id,
+        delete_form=DeleteForm(),
+    )
+
+
+@admin_bp.route("/artifacts/<int:artifact_id>")
+@login_required
+@admin_required
+def artifact_detail(artifact_id):
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    return render_template(
+        "admin/artifact_detail.html",
+        artifact=artifact,
+        delete_form=DeleteForm(),
+    )
+
+# Artifacts CRUD: Create
+
+@admin_bp.route(
+    "/artifacts/upload",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def upload_artifact():
+    form = ArtifactUploadForm()
+    form.release_id.choices = get_release_choices()
+
+    if request.method == "GET":
+        release_id = request.args.get(
+            "release_id",
+            type=int,
+        )
+
+        if release_id in dict(form.release_id.choices):
+            form.release_id.data = release_id
+
+    if form.validate_on_submit():
+        metadata = None
+
+        try:
+            metadata = save_artifact(form.file.data)
+
+            artifact = Artifact(
+                release_id=form.release_id.data,
+                uploaded_by=current_user.id,
+                name=form.name.data.strip(),
+                file_path=metadata["file_path"],
+                file_size=metadata["file_size"],
+                mime_type=metadata["mime_type"],
+                checksum=metadata["checksum"],
+            )
+
+            db.session.add(artifact)
+            db.session.flush()
+
+            log_action(
+                action="upload",
+                entity_type="artifact",
+                entity_id=artifact.id,
+                description=(
+                    f"Загружен артефакт {artifact.name}"
+                ),
+            )
+
+            db.session.commit()
+
+        except (OSError, IntegrityError, ValueError):
+            db.session.rollback()
+
+            if metadata is not None:
+                try:
+                    delete_artifact_file(
+                        metadata["file_path"]
+                    )
+                except OSError:
+                    current_app.logger.exception(
+                        "Failed to clean up artifact file"
+                    )
+
+            current_app.logger.exception(
+                "Artifact upload failed"
+            )
+
+            flash(
+                "Не удалось загрузить артефакт",
+                "error",
+            )
+
+        else:
+            flash("Артефакт загружен", "success")
+
+            return redirect(
+                url_for("admin.artifacts_list")
+            )
+
+    return render_template(
+        "admin/upload_artifact.html",
+        form=form,
+        title="Загрузка артефакта",
+    )
+
+# Artifacts: Download
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/download"
+)
+@login_required
+@admin_required
+def download_artifact(artifact_id):
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    try:
+        path = get_artifact_path(artifact.file_path)
+    except ValueError:
+        abort(404)
+
+    if not path.is_file():
+        abort(404)
+
+    log_action(
+        action="download",
+        entity_type="artifact",
+        entity_id=artifact.id,
+        description=(
+            f"Запрошено скачивание артефакта {artifact.name}"
+        ),
+    )
+
+    db.session.commit()
+
+    response = send_file(
+        path,
+        as_attachment=True,
+        download_name=artifact.file_path,
+        mimetype="application/octet-stream",
+        max_age=0,
+    )
+
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store"
+
+    return response
+
+# Artifacts CRUD: Update
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/edit",
+    methods=["GET", "POST"],
+)
+@login_required
+@admin_required
+def edit_artifact(artifact_id):
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    form = ArtifactEditForm(obj=artifact)
+
+    if form.validate_on_submit():
+        artifact.name = form.name.data.strip()
+
+        try:
+            log_action(
+                action="update",
+                entity_type="artifact",
+                entity_id=artifact.id,
+                description=(
+                    f"Изменён артефакт {artifact.name}"
+                ),
+            )
+
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            flash(
+                "Не удалось сохранить артефакт",
+                "error",
+            )
+
+        else:
+            flash("Артефакт обновлён", "success")
+
+            return redirect(
+                url_for("admin.artifacts_list")
+            )
+
+    return render_template(
+        "admin/edit_artifact.html",
+        form=form,
+        artifact=artifact,
+        title="Редактирование артефакта",
+    )
+
+# Artifacts CRUD: Delete
+
+@admin_bp.route(
+    "/artifacts/<int:artifact_id>/delete",
+    methods=["POST"],
+)
+@login_required
+@admin_required
+def delete_artifact(artifact_id):
+    form = DeleteForm()
+
+    if not form.validate_on_submit():
+        abort(400)
+
+    artifact = db.get_or_404(Artifact, artifact_id)
+
+    file_path = artifact.file_path
+
+    try:
+        log_action(
+            action="delete",
+            entity_type="artifact",
+            entity_id=artifact.id,
+            description=(
+                f"Удалён артефакт {artifact.name}"
+            ),
+        )
+
+        db.session.delete(artifact)
+        db.session.commit()
+
+    except IntegrityError:
+        db.session.rollback()
+
+        flash(
+            "Не удалось удалить артефакт",
+            "error",
+        )
+
+        return redirect(
+            url_for("admin.artifacts_list")
+        )
+
+    try:
+        delete_artifact_file(file_path)
+
+    except (OSError, ValueError):
+        current_app.logger.exception(
+            "Failed to delete artifact file: %s",
+            file_path,
+        )
+
+        flash(
+            "Запись удалена, но файл остался в хранилище",
+            "error",
+        )
+
+    else:
+        flash("Артефакт удалён", "success")
+
+    return redirect(
+        url_for("admin.artifacts_list")
+    )

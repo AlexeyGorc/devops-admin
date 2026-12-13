@@ -11,6 +11,11 @@ def create_app():
 
     app.config.from_object(Config)
 
+    app.config["ARITFACT_DIR"].mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
     from blueprints.admin import admin_bp, db, login_manager, csrf
 
     db.init_app(app)
@@ -18,6 +23,10 @@ def create_app():
     csrf.init_app(app)
 
     app.register_blueprint(admin_bp, url_prefix="/")
+
+    @app.errorhandler(413)
+    def payload_too_large(e):
+        return render_template("errors/413.html"), 413
 
     @app.errorhandler(404)
     def not_found(e):

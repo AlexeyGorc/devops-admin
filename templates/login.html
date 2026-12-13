@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Вход — DevOps Admin{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+    <div class="card auth-card">
+
+        <div class="brand">
+            <span class="logo">⚙️</span>
+            DevOps Admin
+        </div>
+
+        <h1>Вход в панель</h1>
+
+        <p class="muted">
+            Введите логин и пароль
+        </p>
+
+        {% include "_flashes.html" %}
+
+        <form method="post" class="form">
+
+            {{ form.hidden_tag() }}
+
+            <div class="row">
+                {{ form.login.label }}
+
+                {{ form.login(
+                    placeholder="Логин",
+                    autocomplete="username"
+                ) }}
+
+                {% if form.login.errors %}
+                    <ul class="errors">
+                        {% for error in form.login.errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+
+            <div class="row">
+                {{ form.password.label }}
+
+                {{ form.password(
+                    placeholder="Пароль",
+                    autocomplete="current-password"
+                ) }}
+
+                {% if form.password.errors %}
+                    <ul class="errors">
+                        {% for error in form.password.errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+
+            {{ form.submit(class_="btn btn-primary") }}
+
+        </form>
+
+        <div class="note">
+            DevOps Admin · Панель управления
+        </div>
+
+    </div>
+</div>
+{% endblock %}
